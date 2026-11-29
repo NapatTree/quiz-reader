@@ -1,0 +1,685 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style></head><body><title>ตัวช่วยอ่านคำถาม</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;700&family=Prompt:wght@600;700&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one card at a time, teleprompter style. Huge question, answer under it, big Back / Next pads at the bottom. Set manager (list, create, add, delete) behind the "ชุดคำถาม" toggle. */
+:root {
+  --bg: #f3f4f8;
+  --card: #ffffff;
+  --fg: #151827;
+  --muted: #6a7089;
+  --line: #dde0ea;
+  --accent: #3b5bdb;
+  --accent-soft: #e6ebff;
+  --answer: #0f7a4f;
+  --answer-bg: #e5f5ee;
+  --danger: #c92a42;
+  --read: "Noto Sans Thai", "Thonburi", "Leelawadee UI", system-ui, sans-serif;
+  --display: "Prompt", "Noto Sans Thai", "Thonburi", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --qsize: 44px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #10121b; --card: #191c29; --fg: #eef0f7; --muted: #959bb5; --line: #2b2f42;
+  --accent: #8ea6ff; --accent-soft: #232b4d; --answer: #5fe0a6; --answer-bg: #173226; --danger: #ff7a8c; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #10121b; --card: #191c29; --fg: #eef0f7; --muted: #959bb5; --line: #2b2f42;
+  --accent: #8ea6ff; --accent-soft: #232b4d; --answer: #5fe0a6; --answer-bg: #173226; --danger: #ff7a8c; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg); font-family: var(--read);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 14px 16px;
+}
+.app { max-width: 900px; height: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .3; cursor: default; }
+input[type=text], textarea { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-family: var(--read); font-size: 15px; }
+textarea { min-height: 160px; resize: vertical; line-height: 1.7; }
+
+.top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.count { font-size: 15px; color: var(--muted); margin-right: auto; display: grid; line-height: 1.35; min-width: 0; }
+.count .set { color: var(--fg); font-weight: 700; font-size: 16px; }
+.count b { font-family: var(--mono); font-weight: 500; color: var(--fg); font-variant-numeric: tabular-nums; }
+.tool { border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 8px 12px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.tool:hover { color: var(--fg); }
+.tool[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+.bar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); transition: width .25s; }
+
+.card {
+  flex: 1; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 20px;
+  padding: clamp(20px, 5vw, 48px); display: flex; flex-direction: column; gap: 24px; overflow-y: auto;
+}
+.question { font-size: var(--qsize); line-height: 1.45; font-weight: 700; margin: 0; overflow-wrap: break-word; }
+.answer { margin-top: auto; background: var(--answer-bg); color: var(--answer); border-radius: 14px; padding: 14px 18px; display: grid; gap: 2px; cursor: pointer; }
+.answer span { font-size: 13px; font-weight: 700; opacity: .85; }
+.answer b { font-size: calc(var(--qsize) * .62); line-height: 1.4; overflow-wrap: break-word; }
+.answer.hidden b { filter: blur(10px); user-select: none; }
+.answer.hidden::after { content: "แตะเพื่อดูคำตอบ"; font-size: 13px; }
+.done { margin: auto; text-align: center; display: grid; gap: 14px; justify-items: center; }
+.done h2 { font-family: var(--display); font-size: 34px; margin: 0; }
+
+.nav { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+.nav button { border-radius: 16px; padding: 20px 10px; font-family: var(--display); font-size: 22px; font-weight: 600; }
+.back { background: var(--card); border: 1px solid var(--line) !important; }
+.next { background: var(--accent); color: var(--card); }
+.primary { background: var(--accent); color: var(--card); border-radius: 10px; padding: 10px 16px; font-weight: 700; white-space: nowrap; }
+
+/* Manager panel */
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 18px; max-height: 72vh; overflow-y: auto; }
+.panel h2 { font-family: var(--display); font-size: 17px; font-weight: 600; margin: 0; }
+.panel p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.sec { display: grid; gap: 10px; }
+.sets { display: grid; gap: 6px; }
+.setrow { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 6px 6px 6px 12px; background: var(--bg); }
+.setrow.cur { border-color: var(--accent); background: var(--accent-soft); }
+.setrow .pick { flex: 1; min-width: 0; text-align: left; display: grid; padding: 4px 0; }
+.setrow .pick b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setrow.cur .pick b { color: var(--accent); }
+.setrow .pick small { color: var(--muted); font-size: 12px; }
+.del { color: var(--danger); font-size: 13px; padding: 8px 10px; border-radius: 8px; white-space: nowrap; }
+.del:hover { background: var(--card); }
+.del.armed { background: var(--danger); color: var(--card); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.addform { display: grid; grid-template-columns: 2fr 1fr auto; gap: 8px; }
+@media (max-width: 600px) { .addform { grid-template-columns: 1fr; } }
+.qlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 280px; overflow-y: auto; counter-reset: q; }
+.qlist li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px 8px 10px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.5; }
+.qlist li::before { counter-increment: q; content: counter(q); font-family: var(--mono); color: var(--muted); font-size: 12px; min-width: 22px; padding-top: 2px; }
+.qlist .txt { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.qlist .txt small { display: block; color: var(--answer); }
+.qlist .del { padding: 2px 8px; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+details[open] summary { margin-bottom: 10px; }
+.auto { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-block: 16px; }
+.auto textarea { min-height: 180px; }
+.status { color: var(--muted); font-size: 13px; }
+.status.err { color: var(--danger); }
+.qlist .noans { color: var(--danger); font-size: 12px; display: block; }
+.toast { color: var(--answer); font-size: 13px; min-height: 1.2em; }
+code { font-family: var(--read); background: var(--bg); padding: 1px 6px; border-radius: 6px; color: var(--fg); }
+@media (max-width: 520px) { .tool .long { display: none; } .nav button { font-size: 19px; } }
+@media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
+</style>
+
+<div class="app" lang="th">
+  <div class="top">
+    <span class="count" id="count"></span>
+    <button class="tool" id="smaller" type="button" aria-label="ตัวอักษรเล็กลง">ก−</button>
+    <button class="tool" id="bigger" type="button" aria-label="ตัวอักษรใหญ่ขึ้น">ก+</button>
+    <button class="tool" id="ansToggle" type="button" aria-pressed="false">ซ่อน<span class="long">คำตอบ</span></button>
+    <button class="tool" id="panelToggle" type="button" aria-pressed="false">ชุดคำถาม</button>
+  </div>
+  <div class="bar"><i id="bar"></i></div>
+
+  <section class="panel" id="panel" hidden>
+    <div class="sec">
+      <h2>ชุดคำถามทั้งหมด</h2>
+      <div class="sets" id="sets"></div>
+      <div class="row">
+        <input type="text" id="newName" placeholder="ชื่อชุดใหม่ เช่น ชุดวันเสาร์" aria-label="ชื่อชุดใหม่" style="flex:1;min-width:180px">
+        <button class="primary" id="createBtn" type="button">+ สร้างชุดใหม่</button>
+      </div>
+      <div class="row">
+        <button class="tool" id="restoreBtn" type="button">คืนชุดสำเร็จรูปที่ลบไป</button>
+      </div>
+    </div>
+
+    <div class="sec auto">
+      <h2>สร้างชุดอัตโนมัติจากข้อความ</h2>
+      <p>วางข้อความยาว ๆ ได้เลย จะเป็นแบบมีเลขข้อ มี “ถาม / ตอบ” มีเฉลยรวมไว้ท้ายสุด หรือเป็นข้อสอบปรนัย ก ข ค ง ก็ได้ แล้วระบบจะแยกคำถามกับคำตอบเป็นข้อ ๆ ให้ ตรวจดูก่อนแล้วค่อยบันทึก</p>
+      <textarea id="autoText" spellcheck="false" aria-label="ข้อความที่มีคำถามและคำตอบ" placeholder="ตัวอย่าง&#10;1. เมืองหลวงของญี่ปุ่นคือเมืองอะไร&#10;ตอบ โตเกียว&#10;2. แมงมุมมีกี่ขา&#10;ตอบ 8 ขา"></textarea>
+      <div class="row">
+        <button class="primary" id="autoBtn" type="button">แยกคำถามให้อัตโนมัติ</button>
+        <button class="tool" id="autoStop" type="button" hidden>หยุด</button>
+        <span class="status" id="autoStatus" aria-live="polite"></span>
+      </div>
+      <div class="sec" id="autoResult" hidden>
+        <h2 id="autoCount"></h2>
+        <ol class="qlist" id="autoList"></ol>
+        <div class="row">
+          <input type="text" id="autoName" placeholder="ชื่อชุด" aria-label="ชื่อชุดที่จะสร้าง" style="flex:1;min-width:160px">
+          <button class="primary" id="autoSave" type="button">บันทึกเป็นชุดใหม่</button>
+          <button class="tool" id="autoAppend" type="button">เพิ่มต่อท้ายชุดที่กำลังใช้</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sec" id="editSec">
+      <h2 id="editTitle">คำถามในชุดนี้</h2>
+      <div class="addform">
+        <input type="text" id="addQ" placeholder="พิมพ์คำถาม" aria-label="คำถามใหม่">
+        <input type="text" id="addA" placeholder="คำตอบ (ไม่ใส่ก็ได้)" aria-label="คำตอบ">
+        <button class="primary" id="addBtn" type="button">เพิ่มข้อนี้</button>
+      </div>
+      <div class="toast" id="toast" aria-live="polite"></div>
+      <div class="row">
+        <button class="tool" id="shuffleBtn" type="button">สลับลำดับคำถาม</button>
+        <button class="tool" id="restartBtn" type="button">เริ่มข้อ 1 ใหม่</button>
+      </div>
+      <ol class="qlist" id="qlist"></ol>
+    </div>
+  </section>
+
+  <main class="card" id="card" aria-live="polite"></main>
+
+  <div class="nav">
+    <button class="back" id="prev" type="button">← ย้อนกลับ</button>
+    <button class="next" id="next" type="button">ข้อต่อไป →</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const PRESETS = [
+{ id: 'p1', name: 'ชุดสำเร็จรูป 1', text: `เมืองหลวงของประเทศญี่ปุ่นคือเมืองอะไร | โตเกียว
+12 × 12 เท่ากับเท่าไร | 144
+ดาวเคราะห์ที่ใหญ่ที่สุดในระบบสุริยะคือดวงใด | ดาวพฤหัสบดี
+“น้ำขึ้นให้รีบตัก” หมายความว่าอะไร | มีโอกาสดีต้องรีบฉวยไว้
+ประเทศไทยมีทั้งหมดกี่จังหวัด | 77 จังหวัด (รวมกรุงเทพมหานคร)
+สัตว์บกที่วิ่งเร็วที่สุดในโลกคือสัตว์อะไร | เสือชีตาห์
+ฟุตบอลลงสนามทีมละกี่คน | 11 คน
+ซูชิเป็นอาหารของชาติใด | ญี่ปุ่น
+ใครเป็นมนุษย์คนแรกที่เหยียบดวงจันทร์ | นีล อาร์มสตรอง
+สีน้ำเงินผสมกับสีเหลืองได้สีอะไร | สีเขียว
+ยอดเขาที่สูงที่สุดในประเทศไทยคืออะไร | ดอยอินทนนท์
+หัวใจของมนุษย์มีกี่ห้อง | 4 ห้อง
+7 × 8 เท่ากับเท่าไร | 56
+หอไอเฟลอยู่ในประเทศอะไร | ฝรั่งเศส
+“ขี่ช้างจับตั๊กแตน” หมายความว่าอะไร | ลงทุนมากแต่ได้ผลนิดเดียว
+สัตว์ประจำชาติของไทยคือสัตว์อะไร | ช้างไทย
+โดราเอมอนเดินทางมาจากศตวรรษที่เท่าไร | ศตวรรษที่ 22
+สูตรเคมีของน้ำคืออะไร | H₂O
+วันแม่แห่งชาติของไทยตรงกับวันที่เท่าไร | 12 สิงหาคม
+ผลไม้ที่ได้ฉายาว่า “ราชาแห่งผลไม้” คืออะไร | ทุเรียน
+สกุลเงินของประเทศญี่ปุ่นคืออะไร | เยน
+ระบบสุริยะมีดาวเคราะห์กี่ดวง | 8 ดวง
+มุมภายในของสามเหลี่ยมรวมกันได้กี่องศา | 180 องศา
+ใครเป็นผู้แต่งเรื่องพระอภัยมณี | สุนทรภู่
+สัตว์ที่ใหญ่ที่สุดในโลกคือสัตว์อะไร | วาฬสีน้ำเงิน
+ปิรามิดแห่งกีซาอยู่ในประเทศอะไร | อียิปต์
+25% ของ 200 เท่ากับเท่าไร | 50
+สนามบินสุวรรณภูมิตั้งอยู่ในจังหวัดอะไร | สมุทรปราการ
+ฟันแท้ของผู้ใหญ่มีกี่ซี่ | 32 ซี่
+ห่วงโอลิมปิกมีกี่ห่วง | 5 ห่วง
+“ไก่ได้พลอย” หมายความว่าอะไร | ได้ของมีค่าแต่ไม่รู้คุณค่า
+ลูกของกบเรียกว่าอะไร | ลูกอ๊อด
+ใครเป็นผู้วาดภาพโมนาลิซา | เลโอนาร์โด ดา วินชี
+เลขโรมัน X คือเลขอะไร | 10
+แม่น้ำสายหลักที่ไหลผ่านกรุงเทพฯ คือแม่น้ำอะไร | แม่น้ำเจ้าพระยา
+ก๊าซที่มีมากที่สุดในอากาศคือก๊าซอะไร | ไนโตรเจน
+แพนด้ายักษ์กินอะไรเป็นอาหารหลัก | ไผ่
+1 ไร่มีกี่ตารางวา | 400 ตารางวา
+ทัชมาฮาลอยู่ในประเทศอะไร | อินเดีย
+แฮร์รี่ พอตเตอร์ เรียนที่โรงเรียนเวทมนตร์ชื่ออะไร | ฮอกวอตส์
+พยัญชนะไทยมีทั้งหมดกี่ตัว | 44 ตัว
+วิตามินชนิดใดที่ร่างกายสร้างได้เมื่อโดนแสงแดด | วิตามินดี
+3 ชั่วโมงมีกี่นาที | 180 นาที
+ประเทศที่มีพื้นที่ใหญ่ที่สุดในโลกคือประเทศอะไร | รัสเซีย
+พระอาทิตย์ขึ้นทางทิศใด | ทิศตะวันออก` },
+{ id: 'p2', name: 'ชุดสำเร็จรูป 2', text: `เมืองหลวงของประเทศเกาหลีใต้คือเมืองอะไร | โซล
+ดาวเคราะห์ที่อยู่ใกล้ดวงอาทิตย์ที่สุดคือดวงใด | ดาวพุธ
+6 × 7 เท่ากับเท่าไร | 42
+ดอกไม้ประจำชาติไทยคือดอกอะไร | ดอกราชพฤกษ์ (ดอกคูน)
+“ตำน้ำพริกละลายแม่น้ำ” หมายความว่าอะไร | ใช้จ่ายสิ้นเปลืองโดยไม่ได้ประโยชน์
+บาสเกตบอลลงสนามทีมละกี่คน | 5 คน
+สัตว์ที่คอยาวที่สุดในโลกคืออะไร | ยีราฟ
+กิมจิเป็นอาหารของชาติใด | เกาหลี
+ใครเป็นผู้คิดทฤษฎีสัมพัทธภาพ | อัลเบิร์ต ไอน์สไตน์
+สีแดงผสมกับสีเหลืองได้สีอะไร | สีส้ม
+จังหวัดที่อยู่เหนือสุดของประเทศไทยคือจังหวัดอะไร | เชียงราย
+ร่างกายผู้ใหญ่มีกระดูกประมาณกี่ชิ้น | 206 ชิ้น
+1,000 − 375 เท่ากับเท่าไร | 625
+นครวัดอยู่ในประเทศอะไร | กัมพูชา
+“หนีเสือปะจระเข้” หมายความว่าอะไร | หนีภัยหนึ่งแล้วไปเจออีกภัยหนึ่ง
+กีฬาประจำชาติไทยคืออะไร | มวยไทย
+มิกกี้เมาส์เป็นสัตว์อะไร | หนู
+สัญลักษณ์ทางเคมีของทองคำคืออะไร | Au
+วันพ่อแห่งชาติของไทยตรงกับวันที่เท่าไร | 5 ธันวาคม
+ผลไม้ที่ได้ฉายาว่า “ราชินีแห่งผลไม้” คืออะไร | มังคุด
+สกุลเงินของประเทศเกาหลีใต้คืออะไร | วอน
+ดาวเคราะห์ดวงใดมีวงแหวนเด่นชัดที่สุด | ดาวเสาร์
+หกเหลี่ยมมีกี่ด้าน | 6 ด้าน
+วันสุนทรภู่ตรงกับวันที่เท่าไร | 26 มิถุนายน
+สัตว์บกที่ใหญ่ที่สุดในโลกคือสัตว์อะไร | ช้างแอฟริกา
+เทพีเสรีภาพตั้งอยู่ในเมืองอะไร | นิวยอร์ก
+50% ของ 80 เท่ากับเท่าไร | 40
+ตลาดน้ำดำเนินสะดวกอยู่ในจังหวัดอะไร | ราชบุรี
+หมู่เลือดหลักของมนุษย์มีกี่หมู่ อะไรบ้าง | 4 หมู่ คือ A, B, AB และ O
+โอลิมปิกฤดูร้อนจัดขึ้นทุกกี่ปี | ทุก 4 ปี
+“สีซอให้ควายฟัง” หมายความว่าอะไร | สอนคนที่ไม่รู้เรื่อง สอนไปก็ไม่ได้ผล
+สัตว์อะไรได้ฉายาว่า “เรือแห่งทะเลทราย” | อูฐ
+ใครเป็นผู้ค้นพบกฎแรงโน้มถ่วง | ไอแซก นิวตัน
+เลขโรมัน L คือเลขอะไร | 50
+จังหวัดที่มีพื้นที่มากที่สุดในประเทศไทยคือจังหวัดอะไร | นครราชสีมา
+พืชใช้ก๊าซอะไรในการสังเคราะห์ด้วยแสง | คาร์บอนไดออกไซด์
+ผึ้งมีกี่ขา | 6 ขา
+1 กิโลกรัมมีกี่กรัม | 1,000 กรัม
+บิ๊กเบนอยู่ในเมืองอะไร | ลอนดอน
+ตัวต่อเลโก้มีต้นกำเนิดจากประเทศอะไร | เดนมาร์ก
+สระในภาษาไทยมีกี่รูป | 21 รูป
+แร่ธาตุใดช่วยให้กระดูกและฟันแข็งแรง | แคลเซียม
+1 ชั่วโมงมีกี่วินาที | 3,600 วินาที
+ประเทศที่เล็กที่สุดในโลกคือประเทศอะไร | นครรัฐวาติกัน
+เข็มทิศชี้ไปทางทิศใด | ทิศเหนือ` },
+{ id: 'p3', name: 'ชุดสำเร็จรูป 3', text: `เมืองหลวงของประเทศฝรั่งเศสคือเมืองอะไร | ปารีส
+ดาวเคราะห์ที่ได้ฉายาว่า “ดาวเคราะห์สีแดง” คือดวงใด | ดาวอังคาร
+11 × 11 เท่ากับเท่าไร | 121
+ธงชาติไทยมีกี่สี อะไรบ้าง | 3 สี คือ แดง ขาว น้ำเงิน
+“ปิดทองหลังพระ” หมายความว่าอะไร | ทำความดีโดยไม่หวังให้ใครเห็น
+วอลเลย์บอลลงสนามทีมละกี่คน | 6 คน
+ปลาหายใจด้วยอวัยวะอะไร | เหงือก
+พิซซ่ามีต้นกำเนิดจากประเทศอะไร | อิตาลี
+ใครเป็นผู้ร่วมก่อตั้งบริษัทไมโครซอฟท์กับพอล อัลเลน | บิล เกตส์
+รุ้งกินน้ำมีกี่สี | 7 สี
+จังหวัดที่อยู่ใต้สุดของประเทศไทยคือจังหวัดอะไร | ยะลา (อำเภอเบตง)
+อวัยวะที่ใหญ่ที่สุดของร่างกายมนุษย์คืออะไร | ผิวหนัง
+144 ÷ 12 เท่ากับเท่าไร | 12
+ทะเลทรายร้อนที่ใหญ่ที่สุดในโลกคืออะไร | ทะเลทรายซาฮารา
+“กิ้งก่าได้ทอง” หมายความว่าอะไร | คนที่ได้ดีแล้วลืมตัว อวดดี
+นายกรัฐมนตรีคนแรกของไทยคือใคร | พระยามโนปกรณ์นิติธาดา
+โดราเอมอนกลัวสัตว์อะไรที่สุด | หนู
+น้ำบริสุทธิ์เดือดที่กี่องศาเซลเซียส (ที่ระดับน้ำทะเล) | 100 องศาเซลเซียส
+วันเด็กแห่งชาติของไทยตรงกับวันใด | วันเสาร์ที่สองของเดือนมกราคม
+ส้มตำไทยใช้ผลไม้อะไรเป็นวัตถุดิบหลัก | มะละกอดิบ
+สกุลเงินของสหราชอาณาจักรคืออะไร | ปอนด์สเตอร์ลิง
+ภูเขาที่สูงที่สุดในโลกคืออะไร | ยอดเขาเอเวอเรสต์
+2 ยกกำลัง 10 เท่ากับเท่าไร | 1,024
+กษัตริย์พระองค์ใดทรงประดิษฐ์ลายสือไทย | พ่อขุนรามคำแหงมหาราช
+ไข่ไก่ใช้เวลาฟักเป็นตัวประมาณกี่วัน | 21 วัน
+มหาสมุทรที่ใหญ่ที่สุดในโลกคือมหาสมุทรอะไร | มหาสมุทรแปซิฟิก
+จำนวนเฉพาะที่น้อยที่สุดคือเลขอะไร | 2
+สะพานข้ามแม่น้ำแควอยู่ในจังหวัดอะไร | กาญจนบุรี
+น้ำแข็งละลายที่กี่องศาเซลเซียส | 0 องศาเซลเซียส
+หมากรุกสากล ผู้เล่นแต่ละฝ่ายมีหมากกี่ตัว | 16 ตัว
+“เข็นครกขึ้นภูเขา” หมายความว่าอะไร | ทำงานที่ยากลำบากมาก
+หมีขั้วโลกอาศัยอยู่ที่ขั้วโลกใด | ขั้วโลกเหนือ
+ใครเป็นผู้ร่วมก่อตั้งบริษัทแอปเปิลกับสตีฟ วอซเนียก | สตีฟ จ็อบส์
+ปีอธิกสุรทิน เดือนกุมภาพันธ์มีกี่วัน | 29 วัน
+อุทยานแห่งชาติแห่งแรกของไทยคือที่ไหน | อุทยานแห่งชาติเขาใหญ่
+โลหะชนิดใดเป็นของเหลวที่อุณหภูมิห้อง | ปรอท
+คำทักทาย “สวัสดี” ภาษาญี่ปุ่นพูดว่าอะไร | คนนิจิวะ
+1 บาทมีกี่สตางค์ | 100 สตางค์
+เพชรเกิดจากธาตุอะไร | คาร์บอน
+ระนาดเป็นเครื่องดนตรีประเภทใด | เครื่องตี
+ทะเลฝั่งตะวันตกของภาคใต้ของไทยคือทะเลอะไร | ทะเลอันดามัน
+หนึ่งปีมีกี่เดือนที่มี 31 วัน | 7 เดือน
+“จับปลาสองมือ” หมายความว่าอะไร | โลภอยากได้สองอย่างพร้อมกัน สุดท้ายไม่ได้สักอย่าง
+ปัจจุบันอาเซียนมีสมาชิกกี่ประเทศ | 11 ประเทศ (ติมอร์-เลสเตเป็นสมาชิกลำดับที่ 11 เมื่อปี 2568)
+ค้างคาวเป็นนกหรือสัตว์เลี้ยงลูกด้วยนม | สัตว์เลี้ยงลูกด้วยนม
+แสงจากดวงอาทิตย์ใช้เวลาเดินทางมาถึงโลกประมาณกี่นาที | ประมาณ 8 นาที` },
+{ id: 'p4', name: 'ชุดสำเร็จรูป 4 (100 ข้อ)', text: `เมืองหลวงของฟิลิปปินส์ | มะนิลา
+กระดูกที่ยาวที่สุดในร่างกาย | กระดูกต้นขา
+หน่วยของความถี่ | เฮิรตซ์
+ประธานาธิบดีคนแรกของสหรัฐฯ | จอร์จ วอชิงตัน
+นกที่เป็นสัญลักษณ์สันติภาพ | นกพิราบ
+กีตาร์มาตรฐานมีกี่สาย | 6 สาย
+ChatGPT เป็นของบริษัทอะไร | OpenAI
+ทะเลสาบที่ลึกที่สุดในโลก | ไบคาล
+ไทยมีพรมแดนติดกี่ประเทศ | 4 ประเทศ
+เพชรประกอบด้วยธาตุอะไร | คาร์บอน
+ขนมปังขึ้นฟูเพราะอะไร | ยีสต์
+ผู้กอบกู้เอกราชหลังเสียกรุงศรีอยุธยาครั้งที่ 2 | พระเจ้าตากสิน
+สุริยุปราคาเกิดจากอะไร | ดวงจันทร์บังดวงอาทิตย์
+สกุลเงินที่หลายประเทศในยุโรปใช้ร่วมกัน | ยูโร
+อวัยวะที่ผลิตอินซูลิน | ตับอ่อน
+โอลิมปิกเกิดขึ้นครั้งแรกที่ประเทศอะไร | กรีซ
+USB ย่อมาจากอะไร | Universal Serial Bus
+ม้าลายมีลายสีอะไร | ขาว-ดำ
+เมืองหลวงของกรีซ | เอเธนส์
+25% ของ 200 | 50
+ปรอทที่อุณหภูมิห้องอยู่ในสถานะอะไร | ของเหลว
+ผู้แต่ง "เจ้าชายน้อย" | อ็องตวน เดอ แซ็งเตกซูเปรี
+ทะเลฝั่งตะวันตกของไทย | ทะเลอันดามัน
+ภารกิจที่พามนุษย์ไปเหยียบดวงจันทร์ครั้งแรก | อะพอลโล 11
+ตัวหนอนผีเสื้อโตขึ้นเป็นอะไร | ผีเสื้อ
+ภาษาราชการของเม็กซิโก | สเปน
+เซลล์เม็ดเลือดที่ช่วยต่อสู้เชื้อโรค | เม็ดเลือดขาว
+ฟุตบอลแข่งในเวลาปกติกี่นาที | 90 นาที
+กรุงเทพฯ ก่อตั้งปี พ.ศ. อะไร | 2325
+แม่สีของแสงมีสีอะไรบ้าง | แดง เขียว น้ำเงิน
+Instagram เป็นของบริษัทอะไร | Meta
+น้ำตกที่สูงที่สุดในโลก | น้ำตกแองเจิล (เวเนซุเอลา)
+ปลาที่พองตัวได้ | ปลาปักเป้า
+สัญลักษณ์เคมีของทองแดง | Cu
+เวลาประเทศไทยคือ GMT บวกเท่าไหร่ | +7
+ผู้นำอินเดียที่ต่อสู้ด้วยหลักอหิงสา | มหาตมะ คานธี
+1 ตัน = กี่กิโลกรัม | 1,000
+วิมเบิลดันจัดที่ประเทศอะไร | อังกฤษ
+โรคที่เกิดจากขาดวิตามินซี | ลักปิดลักเปิด
+เมืองหลวงของกัมพูชา | พนมเปญ
+ดาวเคราะห์ที่หมุนรอบตัวเองเร็วที่สุด (วันสั้นสุด) | ดาวพฤหัสบดี
+ชาเขียวมัทฉะเป็นของประเทศอะไร | ญี่ปุ่น
+RAM ย่อมาจากอะไร | Random Access Memory
+ประเทศที่เป็นทั้งประเทศและทวีป | ออสเตรเลีย
+ส่วนของตาที่กำหนดสีตา | ม่านตา
+กษัตริย์ไทยที่ทรงเลิกทาส | รัชกาลที่ 5
+โบว์ลิ่ง ล้มพินหมดในลูกแรกเรียกว่าอะไร | สไตรค์
+หน่วยของแรง | นิวตัน
+สัตว์ที่ใช้เป็นสัญลักษณ์ของ WWF | แพนด้า
+เมืองหลวงของโปรตุเกส | ลิสบอน
+ช่องแคบที่คั่นเอเชียกับอเมริกาเหนือ | ช่องแคบแบริ่ง
+ผู้เขียนเชอร์ล็อก โฮมส์ | อาเธอร์ โคนัน ดอยล์
+ยุงลายเป็นพาหะของโรคอะไร | ไข้เลือดออก
+2 ยกกำลัง 10 | 1,024
+ประเทศที่มีภาษาราชการทั้งอังกฤษและฝรั่งเศส | แคนาดา
+ดาวหางฮัลเลย์กลับมาให้เห็นทุกประมาณกี่ปี | 76 ปี
+น้ำตาลทรายส่วนใหญ่ได้จากพืชอะไร | อ้อย
+สนามบินหลักของกรุงเทพฯ | สุวรรณภูมิ
+กอล์ฟ ตีต่ำกว่าพาร์ 1 เรียกว่าอะไร | เบอร์ดี
+เมืองหลวงของเกาหลีเหนือ | เปียงยาง
+ยาปฏิชีวนะใช้ฆ่าเชื้ออะไร | แบคทีเรีย (ไม่ใช่ไวรัส)
+หน่วยของพลังงาน | จูล
+ปิกัสโซเป็นชาวประเทศอะไร | สเปน
+เพนกวินส่วนใหญ่อาศัยอยู่ซีกโลกไหน | ซีกโลกใต้
+พระพุทธรูปองค์สำคัญในวัดพระแก้ว | พระแก้วมรกต
+ผู้ก่อตั้ง Google | แลร์รี เพจ และ เซอร์เกย์ บริน
+รูปห้าเหลี่ยมภาษาอังกฤษเรียกว่าอะไร | Pentagon
+ทะเลทรายที่แห้งที่สุดในโลก (ไม่นับขั้วโลก) | อะตากามา
+ไทยเปลี่ยนการปกครองเป็นระบอบประชาธิปไตยปี พ.ศ. อะไร | 2475
+สัตว์อะไรมีงวง | ช้าง
+เสียงเดินทางเร็วที่สุดในตัวกลางแบบไหน | ของแข็ง
+เมืองหลวงของเคนยา | ไนโรบี
+ผู้ประพันธ์ดนตรี "Four Seasons" | วิวัลดี
+เนยทำจากอะไร | นม (ครีม)
+ความเร่งจากแรงโน้มถ่วงโลกประมาณเท่าไหร่ | 9.8 m/s²
+YouTube เป็นของบริษัทอะไร | Google (Alphabet)
+หมีขั้วโลกอาศัยอยู่ขั้วโลกไหน | ขั้วโลกเหนือ
+กรุงศรีอยุธยาเสียครั้งที่ 2 ปี พ.ศ. อะไร | 2310
+แม่สีของสีวัตถุ (สีวาดภาพ) | แดง เหลือง น้ำเงิน
+เมืองหลวงของสวิตเซอร์แลนด์ | เบิร์น
+PDF ย่อมาจากอะไร | Portable Document Format
+ประเทศที่ขึ้นชื่อเรื่องทิวลิปและกังหันลม | เนเธอร์แลนด์
+สัตว์ที่ฟันยาวไม่หยุด | หนู / กระต่าย
+เส้นเมริเดียนแรก (0 องศา) ผ่านที่ไหน | กรีนิช (ลอนดอน)
+1 ทศวรรษ = กี่ปี | 10 ปี
+ตะกร้อเป็นกีฬาดั้งเดิมของภูมิภาคไหน | เอเชียตะวันออกเฉียงใต้
+จักรพรรดิฝรั่งเศสที่พ่ายแพ้ที่วอเตอร์ลู | นโปเลียน
+สถานีอวกาศนานาชาติย่อว่าอะไร | ISS
+พาสต้าเป็นอาหารของประเทศอะไร | อิตาลี
+ทวีปที่มีประชากรมากที่สุด | เอเชีย
+หมากรุกสากล ตัวที่ต้องปกป้องไม่ให้ถูกรุกจน | คิง
+เมืองหลวงของบรูไน | บันดาร์เสรีเบกาวัน
+โน้ตดนตรีพื้นฐาน (โด–ที) มีกี่ตัว | 7 ตัว
+อาเซียนมีสมาชิกกี่ประเทศ | 11 (ติมอร์-เลสเตเข้าร่วมปี 2025)
+ข้าวกล้องต่างจากข้าวขาวยังไง | ยังมีรำและจมูกข้าว
+ปีนักษัตรจีนปี 2026 คือปีอะไร | ปีม้า
+โอลิมปิก 2028 จัดที่เมืองอะไร | ลอสแอนเจลิส
+3 ยกกำลัง 3 | 27
+ไฟจราจรสีอะไรแปลว่าหยุด | แดง
+เบอร์โทรแจ้งเหตุตำรวจของไทย | 191` }
+  ];
+
+  const $ = id => document.getElementById(id);
+  const KEY = 'flashquiz.reader.th.v2';
+  const parse = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+    const i = l.indexOf('|');
+    return i < 0 ? { q: l, a: '' } : { q: l.slice(0, i).trim(), a: l.slice(i + 1).trim() };
+  });
+  const presetSet = p => ({ id: p.id, name: p.name, items: parse(p.text) });
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  let S;
+  try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+  if (!S || !Array.isArray(S.sets)) S = { sets: PRESETS.map(presetSet), cur: 'p1', idx: 0, size: 44, hide: false };
+  // Add presets released after this viewer's last visit (deleted ones stay deleted)
+  if (!Array.isArray(S.seen)) S.seen = ['p1', 'p2', 'p3'];
+  PRESETS.forEach(p => { if (!S.seen.includes(p.id)) { if (!S.sets.some(s => s.id === p.id)) S.sets.push(presetSet(p)); S.seen.push(p.id); } });
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+  const curSet = () => S.sets.find(s => s.id === S.cur) || null;
+  let peek = false, armed = null, armTimer = 0, toastTimer = 0;
+
+  function toast(msg) { $('toast').textContent = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').textContent = '', 2500); }
+
+  function renderCard() {
+    const set = curSet(), qs = set ? set.items : [];
+    const n = qs.length;
+    if (S.idx > n) S.idx = n;
+    const done = n > 0 && S.idx >= n;
+    document.documentElement.style.setProperty('--qsize', S.size + 'px');
+    $('count').innerHTML = `<span class="set">${set ? esc(set.name) : 'ยังไม่ได้เลือกชุด'}</span><span>${n ? (done ? `ครบทั้ง <b>${n}</b> ข้อแล้ว` : `ข้อที่ <b>${S.idx + 1}</b> จาก <b>${n}</b>`) : 'ยังไม่มีคำถาม'}</span>`;
+    $('bar').style.width = n ? (Math.min(S.idx + (done ? 0 : 1), n) / n * 100) + '%' : '0';
+    $('ansToggle').setAttribute('aria-pressed', S.hide);
+    $('prev').disabled = S.idx === 0;
+    $('next').disabled = !n || done;
+    $('next').textContent = n && S.idx === n - 1 ? 'จบชุดนี้ ✓' : 'ข้อต่อไป →';
+    const card = $('card');
+    if (!n) {
+      card.innerHTML = `<div class="done"><h2>${set ? 'ชุดนี้ยังไม่มีคำถาม' : 'ยังไม่มีชุดคำถาม'}</h2><button class="primary" type="button" data-act="open">${set ? 'เพิ่มคำถาม' : 'สร้างหรือเลือกชุดคำถาม'}</button></div>`;
+    } else if (done) {
+      card.innerHTML = `<div class="done"><h2>ครบ ${n} ข้อแล้ว!</h2><div class="row" style="justify-content:center"><button class="primary" type="button" data-act="again">เริ่มชุดนี้ใหม่</button><button class="tool" type="button" data-act="open">เลือกชุดอื่น</button></div></div>`;
+    } else {
+      const q = qs[S.idx];
+      card.innerHTML = `<p class="question">${esc(q.q)}</p>` +
+        (q.a ? `<div class="answer${S.hide && !peek ? ' hidden' : ''}" data-act="peek" role="button" tabindex="0"><span>คำตอบ</span><b>${esc(q.a)}</b></div>` : '');
+      card.scrollTop = 0;
+    }
+  }
+
+  function renderPanel() {
+    if ($('panel').hidden) return;
+    $('sets').innerHTML = S.sets.length ? S.sets.map(s => `
+      <div class="setrow${s.id === S.cur ? ' cur' : ''}">
+        <button class="pick" type="button" data-pick="${s.id}"><b>${esc(s.name)}</b><small>${s.items.length} ข้อ${s.id === S.cur ? ' · กำลังใช้' : ''}</small></button>
+        <button class="del${armed === 'set:' + s.id ? ' armed' : ''}" type="button" data-delset="${s.id}">${armed === 'set:' + s.id ? 'กดอีกครั้งเพื่อลบ' : 'ลบชุด'}</button>
+      </div>`).join('') : '<p>ยังไม่มีชุดคำถาม สร้างชุดใหม่ด้านล่างได้เลย</p>';
+    const missing = PRESETS.filter(p => !S.sets.some(s => s.id === p.id)).length;
+    $('restoreBtn').hidden = !missing;
+    const set = curSet();
+    $('editSec').hidden = !set;
+    if (!set) return;
+    $('editTitle').textContent = `คำถามในชุด “${set.name}” (${set.items.length} ข้อ)`;
+    $('qlist').innerHTML = set.items.map((it, i) => `
+      <li><span class="txt">${esc(it.q)}${it.a ? `<small>${esc(it.a)}</small>` : ''}</span>
+      <button class="del${armed === 'q:' + i ? ' armed' : ''}" type="button" data-delq="${i}" aria-label="ลบข้อ ${i + 1}">${armed === 'q:' + i ? 'ลบ?' : '✕'}</button></li>`).join('');
+  }
+
+  function render() { renderCard(); renderPanel(); save(); }
+  function go(d) { const n = curSet()?.items.length || 0; S.idx = Math.max(0, Math.min(n, S.idx + d)); peek = false; render(); }
+  function setPanel(open) { $('panel').hidden = !open; $('panelToggle').setAttribute('aria-pressed', open); armed = null; render(); }
+  function arm(key) { armed = key; clearTimeout(armTimer); armTimer = setTimeout(() => { armed = null; renderPanel(); }, 3000); renderPanel(); }
+
+  // Card actions
+  $('card').addEventListener('click', e => {
+    const a = e.target.closest('[data-act]'); if (!a) return;
+    if (a.dataset.act === 'open') setPanel(true);
+    if (a.dataset.act === 'again') go(-S.idx);
+    if (a.dataset.act === 'peek' && S.hide) { peek = !peek; renderCard(); }
+  });
+  $('card').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.act === 'peek' && S.hide) { peek = !peek; renderCard(); } });
+
+  // Panel actions
+  $('panel').addEventListener('click', e => {
+    const pick = e.target.closest('[data-pick]');
+    if (pick) { S.cur = pick.dataset.pick; S.idx = 0; peek = false; armed = null; render(); return; }
+    const ds = e.target.closest('[data-delset]');
+    if (ds) {
+      const id = ds.dataset.delset;
+      if (armed !== 'set:' + id) { arm('set:' + id); return; }
+      armed = null;
+      S.sets = S.sets.filter(s => s.id !== id);
+      if (S.cur === id) { S.cur = S.sets[0]?.id || null; S.idx = 0; }
+      render(); return;
+    }
+    const dq = e.target.closest('[data-delq]');
+    if (dq) {
+      const i = +dq.dataset.delq;
+      if (armed !== 'q:' + i) { arm('q:' + i); return; }
+      armed = null;
+      curSet().items.splice(i, 1);
+      if (S.idx > i) S.idx--;
+      render();
+    }
+  });
+  $('createBtn').onclick = () => {
+    const name = $('newName').value.trim() || `ชุดของฉัน ${S.sets.filter(s => !s.id.startsWith('p')).length + 1}`;
+    const set = { id: 'u' + Date.now().toString(36), name, items: [] };
+    S.sets.push(set); S.cur = set.id; S.idx = 0; $('newName').value = '';
+    render(); $('addQ').focus();
+  };
+  $('newName').onkeydown = e => { if (e.key === 'Enter') $('createBtn').click(); };
+  $('restoreBtn').onclick = () => {
+    PRESETS.forEach((p, i) => { if (!S.sets.some(s => s.id === p.id)) S.sets.splice(Math.min(i, S.sets.length), 0, presetSet(p)); });
+    if (!S.cur) S.cur = S.sets[0].id;
+    render();
+  };
+  function addOne() {
+    const q = $('addQ').value.trim(), a = $('addA').value.trim();
+    if (!q) { $('addQ').focus(); return; }
+    curSet().items.push({ q, a });
+    $('addQ').value = ''; $('addA').value = ''; $('addQ').focus();
+    toast(`เพิ่มเป็นข้อที่ ${curSet().items.length} แล้ว`);
+    render();
+    const l = $('qlist'); l.scrollTop = l.scrollHeight;
+  }
+  $('addBtn').onclick = addOne;
+  $('addQ').onkeydown = e => { if (e.key === 'Enter') $('addA').focus(); };
+  $('addA').onkeydown = e => { if (e.key === 'Enter') addOne(); };
+  // ---- Auto split long text into questions ----
+  let sampleFn = null, autoItems = [], autoCtl = null;
+  if (window.claude?.use) claude.use('sample').then(fn => { sampleFn = fn; }).catch(() => {});
+
+  // Offline splitter for common formats (used when Claude is unavailable)
+  function localSplit(text) {
+    const NUM = /^\s*(?:ข้อ(?:ที่)?\s*)?\d{1,3}\s*[\.\)、:]\s*/;
+    const QM = /^\s*(?:ถาม|คำถาม|โจทย์|Q(?:uestion)?)\s*[:：\.\-]?\s*/i;
+    const AM = /^\s*(?:ตอบ|คำตอบ|เฉลย|ans(?:wer)?|A)\s*[:：\.\-]\s*|^\s*(?:ตอบ|คำตอบ|เฉลย)\s+/i;
+    const CHOICE = /^\s*[\(]?[กขคงจ][\.\)]\s*/;
+    const lines = text.replace(/\r/g, '').split('\n').map(l => l.trim()).filter(Boolean);
+    const items = []; let cur = null;
+    const push = q => { cur = { q, a: '' }; items.push(cur); };
+    for (let raw of lines) {
+      if (raw.includes('|')) { const i = raw.indexOf('|'); push(raw.slice(0, i).replace(NUM, '').trim()); cur.a = raw.slice(i + 1).trim(); continue; }
+      if (AM.test(raw)) { if (cur && !cur.a) cur.a = raw.replace(AM, '').trim(); continue; }
+      if (cur && CHOICE.test(raw) && !cur.a) { cur.q += '\n' + raw; continue; }
+      const numbered = NUM.test(raw);
+      let line = raw.replace(NUM, '').replace(QM, '').trim();
+      const inl = line.split(/\s*(?:คำตอบ|ตอบ|เฉลย)\s*[:：]\s*/);
+      if (inl.length > 1 && inl[0]) { push(inl[0]); cur.a = inl.slice(1).join(' ').trim(); continue; }
+      const qi = line.search(/[?？]\s*\S/);
+      if (qi > 0) { push(line.slice(0, qi + 1).trim()); cur.a = line.slice(qi + 1).replace(/^[\s\-–=:：]+/, '').trim(); continue; }
+      const dash = line.match(/^(.+?)\s*[→⇒➜]\s*(.+)$/) || line.match(/^(.+?)\s+(?:[\-–=]|->|=>)\s+(.+)$/);
+      if (dash) { push(dash[1]); cur.a = dash[2]; continue; }
+      if (!numbered && cur && !cur.a && !QM.test(raw)) { cur.a = line; continue; }
+      push(line);
+    }
+    return items.filter(it => it.q);
+  }
+
+  const PROMPT = `You turn pasted quiz text into question/answer items for a Thai quiz moderator.
+Rules:
+- Find every question in the text, in the original order. Keep each question's wording exactly as written (Thai stays Thai). Remove only the leading numbering like "1." or "ข้อ 1".
+- For multiple-choice questions, keep the choices (ก. ข. ค. ง. or a b c d) inside the question text, each on its own line, and give the correct choice with its text as the answer, e.g. "ค. ดาวพฤหัสบดี".
+- If the answers are listed separately (for example an answer key "เฉลย 1.ก 2.ค" at the end), match them to the questions by number.
+- Use only answers that are in the text. If a question has no answer in the text, use "" for "a". Never make up an answer.
+- Ignore titles, instructions and other text that is not a question.
+Reply with only a JSON array like [{"q":"เมืองหลวงของญี่ปุ่นคือเมืองอะไร","a":"โตเกียว"}].
+
+Text:
+"""
+`;
+
+  function setStatus(msg, err) { const s = $('autoStatus'); s.textContent = msg; s.classList.toggle('err', !!err); }
+  function showAuto() {
+    $('autoResult').hidden = !autoItems.length;
+    if (!autoItems.length) return;
+    const missing = autoItems.filter(it => !it.a).length;
+    $('autoCount').textContent = `แยกได้ ${autoItems.length} ข้อ` + (missing ? ` (ไม่มีคำตอบ ${missing} ข้อ)` : '');
+    $('autoList').innerHTML = autoItems.map((it, i) => `
+      <li><span class="txt" style="white-space:pre-line">${esc(it.q)}${it.a ? `<small>${esc(it.a)}</small>` : '<span class="noans">ไม่พบคำตอบ</span>'}</span>
+      <button class="del" type="button" data-autodel="${i}" aria-label="เอาข้อ ${i + 1} ออก">✕</button></li>`).join('');
+  }
+  $('autoList').addEventListener('click', e => {
+    const b = e.target.closest('[data-autodel]'); if (!b) return;
+    autoItems.splice(+b.dataset.autodel, 1); showAuto();
+  });
+
+  $('autoBtn').onclick = async () => {
+    const text = $('autoText').value.trim();
+    if (!text) { $('autoText').focus(); setStatus('วางข้อความก่อนนะ'); return; }
+    autoItems = []; showAuto();
+    if (!sampleFn) {
+      autoItems = localSplit(text); showAuto();
+      setStatus(autoItems.length ? 'แยกแบบอัตโนมัติพื้นฐานแล้ว ตรวจดูก่อนบันทึกนะ' : 'ยังแยกไม่ได้ ลองใส่เลขข้อหรือคำว่า “ตอบ” หน้าคำตอบ', !autoItems.length);
+      return;
+    }
+    autoCtl = new AbortController();
+    $('autoBtn').disabled = true; $('autoStop').hidden = false;
+    setStatus('Claude กำลังอ่านและแยกคำถาม…');
+    try {
+      const data = await sampleFn.json(PROMPT + text.slice(0, 60000) + '\n"""', { modelTier: 'quick', signal: autoCtl.signal });
+      autoItems = (Array.isArray(data) ? data : [])
+        .map(x => ({ q: String(x?.q ?? '').trim(), a: String(x?.a ?? '').trim() }))
+        .filter(x => x.q);
+      if (!autoItems.length) { autoItems = localSplit(text); }
+      showAuto();
+      setStatus(autoItems.length ? 'แยกเสร็จแล้ว ตรวจดูก่อนบันทึกนะ' : 'ไม่พบคำถามในข้อความนี้', !autoItems.length);
+    } catch (e) {
+      if (e?.code === 'cancelled') { setStatus('หยุดแล้ว'); }
+      else {
+        if (['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'].includes(e?.code)) sampleFn = null;
+        autoItems = localSplit(text); showAuto();
+        const why = e?.code === 'rate_limited' ? 'ใช้ Claude ถี่เกินไป' : 'ใช้ Claude ไม่ได้ตอนนี้';
+        setStatus(autoItems.length ? `${why} จึงแยกแบบพื้นฐานให้แทน ตรวจดูก่อนบันทึกนะ` : `${why} และแยกแบบพื้นฐานไม่ได้`, !autoItems.length);
+      }
+    } finally {
+      $('autoBtn').disabled = false; $('autoStop').hidden = true; autoCtl = null;
+    }
+  };
+  $('autoStop').onclick = () => autoCtl?.abort();
+  $('autoSave').onclick = () => {
+    if (!autoItems.length) return;
+    const name = $('autoName').value.trim() || `ชุดจากข้อความ ${S.sets.filter(s => !s.id.startsWith('p')).length + 1}`;
+    const set = { id: 'u' + Date.now().toString(36), name, items: autoItems };
+    S.sets.push(set); S.cur = set.id; S.idx = 0; peek = false;
+    const n = autoItems.length;
+    autoItems = []; $('autoText').value = ''; $('autoName').value = ''; showAuto();
+    setStatus(`สร้างชุด “${name}” ${n} ข้อแล้ว`);
+    render();
+  };
+  $('autoAppend').onclick = () => {
+    const set = curSet();
+    if (!autoItems.length) return;
+    if (!set) { $('autoSave').click(); return; }
+    set.items.push(...autoItems);
+    const n = autoItems.length;
+    autoItems = []; $('autoText').value = ''; showAuto();
+    setStatus(`เพิ่ม ${n} ข้อต่อท้าย “${set.name}” แล้ว`);
+    render();
+  };
+  $('shuffleBtn').onclick = () => {
+    const a = curSet().items;
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    S.idx = 0; toast('สลับลำดับแล้ว เริ่มจากข้อ 1'); render();
+  };
+  $('restartBtn').onclick = () => { S.idx = 0; peek = false; setPanel(false); };
+
+  // Top + nav
+  $('next').onclick = () => go(1);
+  $('prev').onclick = () => go(-1);
+  $('bigger').onclick = () => { S.size = Math.min(96, S.size + 6); render(); };
+  $('smaller').onclick = () => { S.size = Math.max(20, S.size - 6); render(); };
+  $('ansToggle').onclick = () => { S.hide = !S.hide; peek = false; render(); };
+  $('panelToggle').onclick = () => setPanel($('panel').hidden);
+
+  document.addEventListener('keydown', e => {
+    if (e.target.matches('textarea, input')) return;
+    if (['ArrowRight', ' ', 'PageDown'].includes(e.key)) { e.preventDefault(); go(1); }
+    else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+  });
+  let sx = null;
+  $('card').addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  $('card').addEventListener('touchend', e => {
+    if (sx === null) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
+    if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1);
+  });
+  render();
+})();
+</script>
+</body></html>
